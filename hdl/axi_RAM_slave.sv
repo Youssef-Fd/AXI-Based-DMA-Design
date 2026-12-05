@@ -1,7 +1,30 @@
+`timescale 1ns / 1ps
+//////////////////////////////////////////////////////////////////////////////////
+// Company: INPT
+// Engineer: Youssef FADEL
+// 
+// Create Date: 15.07.2026 21:18:18
+// Design Name: 
+// Module Name: axi_ram_slave
+// Project Name: 
+// Target Devices: 
+// Tool Versions: 
+// Description: 
+// 
+// Dependencies: 
+// 
+// Revision:
+// Revision 0.01 - File Created
+// Additional Comments:
+// 
+//////////////////////////////////////////////////////////////////////////////////
+
 module axi_slave_memory #(
-    parameter ADDR_WIDTH = 32,
-    parameter DATA_WIDTH = 32,
-    parameter MEM_DEPTH  = 1024          
+    parameter ADDR_WIDTH   = 32,
+    parameter DATA_WIDTH   = 32,
+    parameter MEM_DEPTH    = 1024,        // number of 32-bit words
+    parameter INIT_ENABLE  = 0,           // 1 = preload mem[] at power-up
+    parameter [DATA_WIDTH-1:0] INIT_BASE = 0  // mem[i] = INIT_BASE + i, if enabled
 )(
     input  logic                      clk,
     input  logic                      rst,
@@ -9,8 +32,8 @@ module axi_slave_memory #(
     // AXI Read Address Channel
     input  logic [ADDR_WIDTH-1:0]     ARADDR,
     input  logic [7:0]                ARLEN,
-    input  logic [2:0]                ARSIZE,      
-    input  logic [1:0]                ARBURST,     
+    input  logic [2:0]                ARSIZE,      // ignored - only 32-bit accesses
+    input  logic [1:0]                ARBURST,     // ignored - only INCR
     input  logic                      ARVALID,
     output logic                      ARREADY,
 
@@ -24,14 +47,14 @@ module axi_slave_memory #(
     // AXI Write Address Channel
     input  logic [ADDR_WIDTH-1:0]     AWADDR,
     input  logic [7:0]                AWLEN,
-    input  logic [2:0]                AWSIZE,      
-    input  logic [1:0]                AWBURST,     
+    input  logic [2:0]                AWSIZE,      // ignored - only 32-bit accesses
+    input  logic [1:0]                AWBURST,     // ignored - only INCR
     input  logic                      AWVALID,
     output logic                      AWREADY,
 
     // AXI Write Data Channel
     input  logic [DATA_WIDTH-1:0]     WDATA,
-    input  logic [DATA_WIDTH/8-1:0]   WSTRB,   
+    input  logic [DATA_WIDTH/8-1:0]   WSTRB,    // ignored - full-word writes only
     input  logic                      WLAST,
     input  logic                      WVALID,
     output logic                      WREADY,
@@ -39,23 +62,42 @@ module axi_slave_memory #(
     // AXI Write Response Channel
     output logic [1:0]                BRESP,
     output logic                      BVALID,
-    input  logic                      BREADY
+    input  logic                      BREADY,
+
+	// Signals for debuging for the FPGA
+    input  logic [ADDR_WIDTH-1:0]     DBG_ADDR,
+    output logic [DATA_WIDTH-1:0]     DBG_DATA
 );
 
+    // --------------------------------------------------------------
+    // Memory array with initialisation (for simulation)
+    // --------------------------------------------------------------
     logic [DATA_WIDTH-1:0] mem [0:MEM_DEPTH-1];
 
-	// --------------------------------------------------------------
-    // Write FSM
+
+    integer init_i;
+    initial begin
+        if (INIT_ENABLE) begin
+            for (init_i = 0; init_i < MEM_DEPTH; init_i = init_i + 1)
+                mem[init_i] = INIT_BASE + init_i[DATA_WIDTH-1:0];
+        end
+    end
+
     // --------------------------------------------------------------
-	typedef enum logic [1:0] {
-        R_IDLE,
-		R_SEND
-    } state_t;
-    
-    state_t r_state;
+    // Debug read port: plain combinational read, bounds-clamped.
+    // --------------------------------------------------------------
+    assign DBG_DATA = ((DBG_ADDR >> 2) < MEM_DEPTH) ? mem[DBG_ADDR >> 2] : '0;
+
+    // --------------------------------------------------------------
+    // Read FSM - RLAST is driven before the handshake, and RVALID
+    // stays high until the next cycle.
+    // --------------------------------------------------------------
+    localparam R_IDLE = 2'd0, R_SEND = 2'd1;
+
+    logic [1:0] r_state;
     logic [7:0] r_cnt;
     logic [ADDR_WIDTH-1:0] r_addr_base;
-    
+
     always_ff @(posedge clk or posedge rst) begin
         if (rst) begin
             r_state     <= R_IDLE;
@@ -78,7 +120,6 @@ module axi_slave_memory #(
                         r_addr_base <= ARADDR;
                         r_cnt       <= 0;
                         r_state     <= R_SEND;
-                        // Load first beat immediately
                         if ((ARADDR >> 2) < MEM_DEPTH) begin
                             RDATA <= mem[ARADDR >> 2];
                             RRESP <= 2'b00;
@@ -91,12 +132,9 @@ module axi_slave_memory #(
                         RVALID <= 1'b1;
                     end
                 end
-    
+
                 R_SEND: begin
-                
-                    // Keep VALID asserted while sending data
                     RVALID <= 1'b1;
-                    // Wait until master accepts current beat
                     if (RREADY) begin
                         if (r_cnt == ARLEN) begin
                             RVALID  <= 1'b0;
@@ -118,7 +156,7 @@ module axi_slave_memory #(
                         end
                     end
                 end
-    
+
                 default: r_state <= R_IDLE;
             endcase
         end
@@ -127,13 +165,9 @@ module axi_slave_memory #(
     // --------------------------------------------------------------
     // Write FSM
     // --------------------------------------------------------------
-	typedef enum logic [1:0] {
-        W_IDLE,
-		W_DATA,
-		W_RESP
-    } STATE_T;
+    localparam W_IDLE = 2'd0, W_DATA = 2'd1, W_RESP = 2'd2;
 
-    STATE_T w_state;
+    logic [1:0] w_state;
     logic [7:0] w_cnt;
     logic [ADDR_WIDTH-1:0] w_addr_base;
 
@@ -146,7 +180,7 @@ module axi_slave_memory #(
             BRESP        <= 2'b00;
             w_cnt        <= 0;
             w_addr_base  <= 0;
-			
+
         end else begin
             case (w_state)
                 W_IDLE: begin
@@ -164,20 +198,18 @@ module axi_slave_memory #(
                 end
 
                 W_DATA: begin
-                    WREADY <= 1'b1;   // always ready to accept data
+                    WREADY <= 1'b1;
 
                     if (WVALID && WREADY) begin
-                        // Check address bounds
                         if (((w_addr_base >> 2) + w_cnt) < MEM_DEPTH) begin
                             mem[(w_addr_base >> 2) + w_cnt] <= WDATA;
-                            BRESP <= 2'b00;          // OKAY
+                            BRESP <= 2'b00;
                         end else begin
-                            BRESP <= 2'b10;          // SLVERR
+                            BRESP <= 2'b10;
                         end
 
                         w_cnt <= w_cnt + 1;
 
-                        // If this is the last beat, move to response
                         if (WLAST) begin
                             WREADY  <= 1'b0;
                             w_state <= W_RESP;
@@ -197,5 +229,6 @@ module axi_slave_memory #(
             endcase
         end
     end
+    
 
 endmodule
