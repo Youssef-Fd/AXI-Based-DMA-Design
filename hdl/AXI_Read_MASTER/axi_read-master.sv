@@ -22,7 +22,8 @@
 module axi_read_master #(
 	parameter ADDR_WIDTH = 32,
 	parameter DATA_WIDTH = 32,
-	parameter STRB_WIDTH = DATA_WIDTH/8
+	parameter STRB_WIDTH = DATA_WIDTH/8,
+	parameter [1:0] BURST_TYPE = 2'b01
 )(
     input  logic                  clk,
     input  logic                  rst,          
@@ -57,7 +58,7 @@ module axi_read_master #(
     
 	assign ARLEN   = BURST_LEN - 1;
     assign ARSIZE  = $clog2(STRB_WIDTH);   // 2 for 4B, 3 for 8B
-    assign ARBURST = 2'b01;                // INCR burst
+    assign ARBURST = BURST_TYPE;           // INCR burst
 	
 	typedef enum logic [1:0] {
 	    IDLE,   
