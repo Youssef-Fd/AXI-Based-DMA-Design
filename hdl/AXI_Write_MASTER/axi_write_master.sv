@@ -22,7 +22,8 @@
 module axi_write_master #(
 	parameter ADDR_WIDTH = 32,
 	parameter DATA_WIDTH = 32,
-	parameter STRB_WIDTH = DATA_WIDTH/8
+	parameter STRB_WIDTH = DATA_WIDTH/8,
+    parameter [1:0] BURST_TYPE = 2'b01
 )(
     input  logic                  clk,
     input  logic                  rst,          
@@ -32,7 +33,7 @@ module axi_write_master #(
     output logic                  write_err,       
 
     input  logic [ADDR_WIDTH-1:0] ADDR,  
-	input  logic [7:0]            BURST_LEN,
+    input  logic [7:0]            BURST_LEN,
 
     // FIFO interface
     input  logic [DATA_WIDTH-1:0] FIFO_RDATA,
@@ -65,7 +66,7 @@ module axi_write_master #(
     // --------------------------------------------
     assign AWLEN   = BURST_LEN - 1;
     assign AWSIZE  = $clog2(STRB_WIDTH);   // 2 for 4B, 3 for 8B
-    assign AWBURST = 2'b01;                // INCR burst
+    assign AWBURST = BURST_TYPE;                // INCR burst
     assign WSTRB   = {STRB_WIDTH{1'b1}};
 
    
@@ -127,6 +128,7 @@ module axi_write_master #(
                             WDATA  <= FIFO_RDATA;
 							FIFO_RD_EN <= 1'b1;
                             WVALID <= 1'b1;
+                            WLAST <= (BURST_LEN == 8'd1);
 							beat_cnt <= beat_cnt + 1;
                             STATE <= WRITE_1;
                         end 
