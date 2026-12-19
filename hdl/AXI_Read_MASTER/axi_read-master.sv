@@ -56,13 +56,15 @@ module axi_read_master #(
     output logic                  RREADY
 );
     
-	assign ARLEN   = BURST_LEN - 1;
     assign ARSIZE  = $clog2(STRB_WIDTH);   // 2 for 4B, 3 for 8B
     assign ARBURST = BURST_TYPE;           // INCR burst
+
+	logic [7:0] len_r;
+	assign ARLEN = len_r - 1;
 	
 	typedef enum logic [1:0] {
 	    IDLE,   
-		READ_0,
+		//READ_0,
 		READ_1,
 		READ_2
 	} STATE_T;
@@ -79,6 +81,7 @@ module axi_read_master #(
             FIFO_WR_EN <= 1'b0;
 			FIFO_WDATA <= 0;
 			beat_cnt   <= 8'b0;
+			len_r      <= 8'b0;
 			done       <= 1'b0;
 			read_err   <= 1'b0;
 			resp_err   <= 1'b0;
@@ -94,14 +97,11 @@ module axi_read_master #(
 					beat_cnt <= 8'b0;
 					resp_err <= 1'b0;
 					if(read_en) begin
-					    STATE <= READ_0;
+						len_r <= BURST_LEN;
+						ARADDR  <= ADDR;
+						ARVALID <= 1'b1;
+						STATE   <= READ_1;
 					end
-				end
-				
-				READ_0: begin
-				    ARADDR  <= ADDR;
-					ARVALID <= 1'b1;
-					STATE   <= READ_1;
 				end
 				
 				READ_1: begin
