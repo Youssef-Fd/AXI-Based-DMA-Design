@@ -64,11 +64,12 @@ module axi_write_master #(
     // --------------------------------------------
     // AXI fixed values
     // --------------------------------------------
-    assign AWLEN   = BURST_LEN - 1;
     assign AWSIZE  = $clog2(STRB_WIDTH);   // 2 for 4B, 3 for 8B
     assign AWBURST = BURST_TYPE;                // INCR burst
     assign WSTRB   = {STRB_WIDTH{1'b1}};
 
+    logic [7:0] len_w;
+    assign AWLEN = len_w - 1;
    
     typedef enum logic [2:0] {
         IDLE_0,
@@ -90,6 +91,7 @@ module axi_write_master #(
             WLAST      <= 1'b0;
             BREADY     <= 1'b0;
             beat_cnt   <= 8'b0;
+            len_w      <= 8'b0;
             FIFO_RD_EN <= 1'b0;
             done       <= 1'b0;
             write_err  <= 1'b0;
@@ -104,6 +106,7 @@ module axi_write_master #(
                 IDLE_0: begin
                     BREADY <= 1'b0;
                     if (write_en) begin
+                        len_w <= BURST_LEN;
                         STATE <= IDLE_1;   // one-cycle delay to clear old status
                     end
                 end
@@ -128,7 +131,7 @@ module axi_write_master #(
                             WDATA  <= FIFO_RDATA;
 							FIFO_RD_EN <= 1'b1;
                             WVALID <= 1'b1;
-                            WLAST <= (BURST_LEN == 8'd1);
+                            WLAST <= (len_w == 8'd1);
 							beat_cnt <= beat_cnt + 1;
                             STATE <= WRITE_1;
                         end 
@@ -143,7 +146,7 @@ module axi_write_master #(
                     if (WREADY) begin
                         WVALID <= 1'b0;
                         FIFO_RD_EN <= 1'b0;   
-                        if (beat_cnt == BURST_LEN) begin
+                        if (beat_cnt == len_w) begin
                             WLAST <= 1'b0;
                             STATE <= BRESP_0;
                         end else begin
@@ -158,7 +161,7 @@ module axi_write_master #(
 					WVALID <= 1'b1;
 					
 					FIFO_RD_EN <= 1'b1;
-                    if (beat_cnt == BURST_LEN - 1) begin
+                    if (beat_cnt == len_w - 1) begin
 					    //FIFO_RD_EN <= 1'b0;
                         WLAST      <= 1'b1;
                     end 
