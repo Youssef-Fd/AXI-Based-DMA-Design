@@ -124,7 +124,7 @@ module axi_write_master #(
 
                 WRITE_0: begin
                     // Wait for address handshake
-                    if (AWREADY) begin
+                    if (AWVALID && AWREADY) begin
                         AWVALID <= 1'b0;
                         // Prepare first data beat
                         if (!FIFO_EMPTY) begin
@@ -142,8 +142,9 @@ module axi_write_master #(
                 end
 
                 WRITE_1: begin
+                    WVALID <= 1'b1;
                     // Wait for data handshake
-                    if (WREADY) begin
+                    if (WVALID && WREADY) begin
                         WVALID <= 1'b0;
                         FIFO_RD_EN <= 1'b0;   
                         if (beat_cnt == len_w) begin
@@ -174,9 +175,10 @@ module axi_write_master #(
                 end
 
                 BRESP_0: begin
+                    BREADY <= 1'b1;
                     // Wait for write response
-                    if (BVALID) begin
-                        BREADY    <= 1'b1;
+                    if (BREADY && BVALID) begin
+                        BREADY    <= 1'b0;
                         done      <= 1'b1;
                         write_err <= (BRESP != 2'b00);
                         STATE     <= IDLE_0;
